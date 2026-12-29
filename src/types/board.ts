@@ -43,10 +43,14 @@ export interface BoardItem {
   fontSize?: number;
   fontFamily?: string;
   fontWeight?: number | 'normal' | 'bold';
+  italic?: boolean;
+  underline?: boolean;
   lineHeight?: number;
   letterSpacing?: number;
   textAlign?: TextAlign;
   color?: string;
+  textBackgroundColor?: string;
+  highlightColor?: string;
 
   // 도형
   shapeType?: ShapeKind;

@@ -161,8 +161,12 @@ export const SideToolbar: React.FC = () => {
       height: 80,
       rotation: 0,
       fontSize: 22,
-      fontFamily: 'Pretendard, sans-serif',
+      fontFamily: "'Noto Sans KR', sans-serif",
+      fontWeight: 400,
+      italic: false,
+      underline: false,
       color: '#1f2937',
+      highlightColor: 'transparent',
       opacity: 1,
     });
   };

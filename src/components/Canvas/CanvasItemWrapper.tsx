@@ -98,14 +98,32 @@ export const CanvasItemWrapper: React.FC<Props> = ({ item, scale }) => {
           suppressContentEditableWarning
           onBlur={(e) => updateItem(item.id, { text: e.currentTarget.innerText })}
           style={{
-            fontFamily: item.fontFamily,
+            fontFamily: item.fontFamily ?? "'Noto Sans KR', sans-serif",
             fontSize: `${item.fontSize || 28}px`,
+            fontWeight: item.fontWeight ?? 400,
+            fontStyle: item.italic ? 'italic' : 'normal',
+            textDecoration: item.underline ? 'underline' : 'none',
             color: item.color || '#222222',
+            backgroundColor: item.textBackgroundColor ?? 'transparent',
+            borderRadius: item.textBackgroundColor && item.textBackgroundColor !== 'transparent' ? 6 : 0,
             lineHeight: 1.25,
           }}
           className="w-full h-full flex items-center justify-center text-center outline-none break-words whitespace-pre-wrap"
         >
-          {item.text}
+          <span
+            className="[box-decoration-break:clone] [-webkit-box-decoration-break:clone]"
+            style={
+              item.highlightColor && item.highlightColor !== 'transparent'
+                ? {
+                    backgroundColor: item.highlightColor,
+                    padding: '0 0.1em',
+                    borderRadius: '0.12em',
+                  }
+                : undefined
+            }
+          >
+            {item.text}
+          </span>
         </div>
       )}
 

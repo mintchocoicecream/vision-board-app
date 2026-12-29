@@ -733,26 +733,51 @@ export const App: React.FC = () => {
                             }
                           }}
                           style={{
-                            fontFamily: item.fontFamily,
+                            fontFamily: item.fontFamily ?? "'Noto Sans KR', sans-serif",
                             fontSize: item.fontSize ?? DEFAULT_FONT_SIZE,
+                            fontWeight: item.fontWeight ?? 400,
+                            fontStyle: item.italic ? 'italic' : 'normal',
+                            textDecoration: item.underline ? 'underline' : 'none',
                             lineHeight: getTextLineHeight(item.fontSize),
-                            color: item.color,
+                            color: item.color ?? '#1f2937',
+                            backgroundColor: item.textBackgroundColor === undefined
+                              ? 'rgba(255,255,255,0.85)'
+                              : item.textBackgroundColor,
+                            borderRadius: item.textBackgroundColor && item.textBackgroundColor !== 'transparent' ? 6 : 0,
                             opacity: item.opacity ?? 1,
                           }}
-                          className="w-full h-full resize-none overflow-hidden bg-white/85 text-center outline-none rounded px-1.5 py-1"
+                          className="w-full h-full resize-none overflow-hidden text-center outline-none rounded px-1.5 py-1"
                         />
                       ) : (
                         <div
                           style={{
-                            fontFamily: item.fontFamily,
+                            fontFamily: item.fontFamily ?? "'Noto Sans KR', sans-serif",
                             fontSize: item.fontSize ?? DEFAULT_FONT_SIZE,
+                            fontWeight: item.fontWeight ?? 400,
+                            fontStyle: item.italic ? 'italic' : 'normal',
+                            textDecoration: item.underline ? 'underline' : 'none',
                             lineHeight: getTextLineHeight(item.fontSize),
-                            color: item.color,
+                            color: item.color ?? '#1f2937',
+                            backgroundColor: item.textBackgroundColor ?? 'transparent',
+                            borderRadius: item.textBackgroundColor && item.textBackgroundColor !== 'transparent' ? 6 : 0,
                             opacity: item.opacity ?? 1,
                           }}
                           className="w-full h-full flex items-center justify-center text-center whitespace-pre-wrap break-words overflow-hidden px-1.5"
                         >
-                          {item.text}
+                          <span
+                            className="[box-decoration-break:clone] [-webkit-box-decoration-break:clone]"
+                            style={
+                              item.highlightColor && item.highlightColor !== 'transparent'
+                                ? {
+                                    backgroundColor: item.highlightColor,
+                                    padding: '0 0.1em',
+                                    borderRadius: '0.12em',
+                                  }
+                                : undefined
+                            }
+                          >
+                            {item.text}
+                          </span>
                         </div>
                       ))}
 
