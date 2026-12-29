@@ -1,7 +1,7 @@
 import type React from 'react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { toPng } from 'html-to-image';
-import { Share2, RotateCcw, RotateCw } from 'lucide-react';
+import { Share2, RotateCcw, RotateCw, Grid2x2 } from 'lucide-react';
 import { useBoardStore, DEFAULT_CANVAS_PRESET } from './store/useBoardStore';
 import { CANVAS_PRESETS } from './constants/canvasSizes';
 import { SideToolbar } from './components/Toolbar/SideToolbar';
@@ -102,12 +102,28 @@ const getTwoPointers = (
   return [first, second];
 };
 
+const isGuideOverlayNode = (node: Node) =>
+  node instanceof HTMLElement && node.dataset.guideOverlay === 'true';
+
+const isEditableTarget = (target: EventTarget | null) => {
+  if (!(target instanceof HTMLElement)) return false;
+  const tag = target.tagName;
+  return (
+    tag === 'INPUT' ||
+    tag === 'TEXTAREA' ||
+    tag === 'SELECT' ||
+    target.isContentEditable
+  );
+};
+
 export const App: React.FC = () => {
   const canvasRef = useRef<HTMLDivElement | null>(null);
   const transformRef = useRef<TransformState | null>(null);
   const activePointersRef = useRef<Map<number, PointerPoint>>(new Map());
+  const pasteCountRef = useRef<number>(0);
 
   const [editingTextId, setEditingTextId] = useState<string | null>(null);
+  const [showGuide, setShowGuide] = useState(false);
   const [isShareOpen, setIsShareOpen] = useState(false);
   const [previewDataUrl, setPreviewDataUrl] = useState<string | null>(null);
   const [isCapturing, setIsCapturing] = useState(false);
@@ -115,9 +131,12 @@ export const App: React.FC = () => {
   const {
     items,
     selectedId,
+    copiedItem,
     selectItem,
     bringToFront,
     updateItem,
+    copySelectedItem,
+    pasteCopiedItem,
     canvasSize,
     setCanvasSize,
     bgColor,
@@ -126,10 +145,57 @@ export const App: React.FC = () => {
     setBoardId,
   } = useBoardStore();
 
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (editingTextId) return;
+      if (isEditableTarget(e.target)) return;
+      if (!(e.ctrlKey || e.metaKey)) return;
+
+      const key = e.key.toLowerCase();
+
+      if (key === 'c') {
+        if (!selectedId) return;
+        e.preventDefault();
+        copySelectedItem();
+        pasteCountRef.current = 0;
+        return;
+      }
+
+      if (key === 'v') {
+        if (!copiedItem) return;
+        e.preventDefault();
+        pasteCountRef.current += 1;
+
+        const maxX = Math.max(0, canvasSize.width - copiedItem.width);
+        const maxY = Math.max(0, canvasSize.height - copiedItem.height);
+        const rawX = copiedItem.x + 24 * pasteCountRef.current;
+        const rawY = copiedItem.y + 24 * pasteCountRef.current;
+
+        if (rawX >= maxX && rawY >= maxY && pasteCountRef.current > 1) {
+          pasteCountRef.current = 1;
+        }
+
+        pasteCopiedItem(pasteCountRef.current);
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [
+    editingTextId,
+    selectedId,
+    copiedItem,
+    copySelectedItem,
+    pasteCopiedItem,
+    canvasSize.width,
+    canvasSize.height,
+  ]);
+
   const handleResetBoard = () => {
     setEditingTextId(null);
     activePointersRef.current.clear();
     transformRef.current = null;
+    pasteCountRef.current = 0;
     loadBoard({
       id: '',
       canvasSize: CANVAS_PRESETS[0] ?? DEFAULT_CANVAS_PRESET,
@@ -355,6 +421,7 @@ export const App: React.FC = () => {
       const dataUrl = await toPng(target, {
         cacheBust: true,
         pixelRatio: 2,
+        filter: (node) => !isGuideOverlayNode(node),
       });
       setPreviewDataUrl(dataUrl);
       setIsShareOpen(true);
@@ -364,6 +431,10 @@ export const App: React.FC = () => {
       setIsCapturing(false);
     }
   };
+
+  const isLandscape = canvasSize.width >= canvasSize.height;
+  const guideCols = isLandscape ? 3 : 2;
+  const guideRows = isLandscape ? 2 : 3;
 
   return (
     <div className="h-screen w-screen overflow-hidden flex flex-col bg-neutral-100 text-neutral-900">
@@ -399,6 +470,19 @@ export const App: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              aria-pressed={showGuide}
+              onClick={() => setShowGuide((prev) => !prev)}
+              className={`px-3 py-1.5 rounded-lg border text-xs font-medium flex items-center gap-1.5 transition-colors ${
+                showGuide
+                  ? 'border-neutral-900 bg-neutral-900 text-white'
+                  : 'border-neutral-200 bg-white text-neutral-700 hover:bg-neutral-50'
+              }`}
+            >
+              <Grid2x2 size={14} /> 가이드라인
+            </button>
+
             <button
               type="button"
               onClick={handleResetBoard}
@@ -554,6 +638,32 @@ export const App: React.FC = () => {
                 </div>
               );
             })}
+
+            {showGuide && (
+              <div
+                data-guide-overlay="true"
+                aria-hidden="true"
+                style={{
+                  gridTemplateColumns: `repeat(${guideCols}, minmax(0, 1fr))`,
+                  gridTemplateRows: `repeat(${guideRows}, minmax(0, 1fr))`,
+                }}
+                className="pointer-events-none absolute inset-0 z-40 grid"
+              >
+                {Array.from({ length: 6 }).map((_, idx) => {
+                  const isLastCol = (idx + 1) % guideCols === 0;
+                  const isLastRow = Math.floor(idx / guideCols) === guideRows - 1;
+
+                  return (
+                    <div
+                      key={idx}
+                      className={`${
+                        !isLastCol ? 'border-r border-neutral-600/70' : ''
+                      } ${!isLastRow ? 'border-b border-neutral-600/70' : ''}`}
+                    />
+                  );
+                })}
+              </div>
+            )}
           </div>
         </main>
       </div>

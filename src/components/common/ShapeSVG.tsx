@@ -85,13 +85,30 @@ export const ShapeSVG: React.FC<Props> = ({
       );
     case 'clover':
       return (
-        <svg viewBox="0 0 100 100" preserveAspectRatio="xMidYMid meet" style={{ opacity }} className={`${BASE_CLASS} ${className}`}>
-          <path d="M50,56 Q52,80 45,95" stroke={color} strokeWidth="6" strokeLinecap="round" fill="none" />
+        <svg
+          viewBox="0 0 100 100"
+          preserveAspectRatio="xMidYMid meet"
+          style={{ opacity }}
+          className={`${BASE_CLASS} ${className}`}
+        >
+          {/* 줄기 */}
+          <path
+            d="M50,56 Q52,80 45,95"
+            stroke={color}
+            strokeWidth="6"
+            strokeLinecap="round"
+            fill="none"
+          />
+
+          {/* 가운데 구멍 없이 채워진 네잎클로버 */}
           <g fill={color} {...strokeProps}>
-            <circle cx="34" cy="34" r="18" />
-            <circle cx="66" cy="34" r="18" />
-            <circle cx="34" cy="62" r="18" />
-            <circle cx="66" cy="62" r="18" />
+            {/* 중심 빈틈을 메우는 코어 */}
+            <circle cx="50" cy="48" r="14" stroke="none" />
+            {/* 4개의 잎 (중심을 살짝 안쪽으로 당겨 겹침 확보) */}
+            <circle cx="36" cy="36" r="17" />
+            <circle cx="64" cy="36" r="17" />
+            <circle cx="36" cy="60" r="17" />
+            <circle cx="64" cy="60" r="17" />
           </g>
         </svg>
       );
