@@ -1,60 +1,154 @@
+import type React from 'react';
 import { useRef, useState } from 'react';
-import type { ChangeEvent } from 'react';
-import { ImagePlus, Type, Shapes, Loader2 } from 'lucide-react';
-import { useBoardStore } from '../../store/useBoardStore';
-import { uploadBoardAsset } from '../../services/boardService';
-import type { ShapeType } from '../../types/board';
-import { ShapeSVG } from '../common/ShapeSVG';
+import {
+  ImagePlus,
+  Type,
+  Shapes,
+  Scissors,
+  RectangleHorizontal,
+  RectangleVertical,
+  Circle,
+  Cloud,
+  MessageSquare,
+  Heart,
+  Star,
+  Clover,
+} from 'lucide-react';
+import { useBoardStore, DEFAULT_SHAPE_FILL } from '../../store/useBoardStore';
+import type { ShapeKind } from '../../types/board';
 
-const SHAPES: { type: ShapeType; label: string; w: number; h: number }[] = [
-  { type: 'rect-h', label: '직사각형', w: 180, h: 110 },
-  { type: 'rect-v', label: '세로 사각', w: 110, h: 180 },
-  { type: 'ellipse', label: '타원', w: 130, h: 130 },
-  { type: 'thought', label: '생각구름', w: 150, h: 130 },
-  { type: 'speech', label: '말풍선', w: 150, h: 120 },
-  { type: 'heart', label: '하트', w: 120, h: 120 },
-  { type: 'star', label: '별', w: 120, h: 120 },
-  { type: 'clover', label: '네잎클로버', w: 120, h: 120 },
+interface ShapeOption {
+  shapeType: ShapeKind;
+  label: string;
+  icon: React.ReactNode;
+  width: number;
+  height: number;
+}
+
+const SHAPE_OPTIONS: ShapeOption[] = [
+  {
+    shapeType: 'rect-h',
+    label: '가로 사각형',
+    icon: <RectangleHorizontal size={16} />,
+    width: 180,
+    height: 110,
+  },
+  {
+    shapeType: 'rect-v',
+    label: '세로 사각형',
+    icon: <RectangleVertical size={16} />,
+    width: 110,
+    height: 180,
+  },
+  {
+    shapeType: 'ellipse',
+    label: '타원',
+    icon: <Circle size={16} />,
+    width: 140,
+    height: 140,
+  },
+  {
+    shapeType: 'thought',
+    label: '생각 풍선',
+    icon: <Cloud size={16} />,
+    width: 160,
+    height: 140,
+  },
+  {
+    shapeType: 'speech',
+    label: '말풍선',
+    icon: <MessageSquare size={16} />,
+    width: 170,
+    height: 130,
+  },
+  {
+    shapeType: 'heart',
+    label: '하트',
+    icon: <Heart size={16} />,
+    width: 140,
+    height: 130,
+  },
+  {
+    shapeType: 'star',
+    label: '별',
+    icon: <Star size={16} />,
+    width: 140,
+    height: 140,
+  },
+  {
+    shapeType: 'clover',
+    label: '네잎클로버',
+    icon: <Clover size={16} />,
+    width: 140,
+    height: 140,
+  },
 ];
 
-export const SideToolbar: React.FC = () => {
-  const { addItem } = useBoardStore();
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const [isUploading, setIsUploading] = useState(false);
-  const [showShapes, setShowShapes] = useState(false);
+const SHAPE_COLORS = [
+  DEFAULT_SHAPE_FILL,
+  '#C89D7C',
+  '#8FA382',
+  '#7C93A6',
+  '#262626',
+  '#E5B567',
+];
 
-  const handleUploadMultiple = async (e: ChangeEvent<HTMLInputElement>) => {
+function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+}
+
+function loadImageDimensions(src: string): Promise<{ width: number; height: number }> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      const baseWidth = 220;
+      const ratio = img.naturalHeight / (img.naturalWidth || 1);
+      resolve({
+        width: baseWidth,
+        height: Math.max(60, Math.round(baseWidth * ratio)),
+      });
+    };
+    img.onerror = () => resolve({ width: 220, height: 220 });
+    img.src = src;
+  });
+}
+
+export const SideToolbar: React.FC = () => {
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const { addItem, setCropModalMode } = useBoardStore();
+
+  const [isShapePickerOpen, setIsShapePickerOpen] = useState(false);
+  const [selectedFillColor, setSelectedFillColor] = useState(SHAPE_COLORS[0]);
+  const [selectedStrokeColor, setSelectedStrokeColor] = useState('#262626');
+  const [selectedStrokeWidth, setSelectedStrokeWidth] = useState(0);
+  const [selectedOpacity, setSelectedOpacity] = useState(1);
+
+  const handleUploadMultiple = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files ?? []);
+    e.target.value = '';
     if (files.length === 0) return;
 
-    setIsUploading(true);
-    try {
-      const results = await Promise.allSettled(
-        files.map((file) => uploadBoardAsset(file, 'uploads'))
-      );
-
-      let successCount = 0;
-      results.forEach((res, idx) => {
-        if (res.status === 'fulfilled') {
-          addItem({
-            type: 'image',
-            src: res.value,
-            x: 120 + idx * 28,
-            y: 120 + idx * 28,
-            width: 220,
-            height: 220,
-            rotation: 0,
-          });
-          successCount += 1;
-        }
-      });
-
-      if (successCount < files.length) {
-        alert('일부 이미지 업로드에 실패했습니다. 버킷 권한과 파일 형식을 확인해 주세요.');
+    const results = await Promise.allSettled(files.map(readFileAsDataUrl));
+    for (let idx = 0; idx < results.length; idx += 1) {
+      const res = results[idx];
+      if (res.status === 'fulfilled' && res.value) {
+        const { width, height } = await loadImageDimensions(res.value);
+        addItem({
+          type: 'image',
+          src: res.value,
+          x: 100 + idx * 24,
+          y: 100 + idx * 24,
+          width,
+          height,
+          rotation: 0,
+          opacity: 1,
+        });
       }
-    } finally {
-      setIsUploading(false);
-      e.target.value = '';
     }
   };
 
@@ -62,33 +156,36 @@ export const SideToolbar: React.FC = () => {
     addItem({
       type: 'text',
       text: '목표를 적어보세요',
-      fontFamily: 'Pretendard, sans-serif',
-      fontSize: 28,
-      color: '#222222',
-      x: 180,
-      y: 180,
-      width: 260,
+      x: 120,
+      y: 120,
+      width: 220,
       height: 80,
       rotation: 0,
+      fontSize: 22,
+      fontFamily: 'Pretendard, sans-serif',
+      color: '#1f2937',
+      opacity: 1,
     });
   };
 
-  const handleAddShape = (shapeType: ShapeType) => {
+  const handleAddShape = (opt: ShapeOption) => {
     addItem({
       type: 'shape',
-      shapeType,
-      fillColor: '#D7C0AE',
-      x: 200,
-      y: 200,
-      width: 160,
-      height: 160,
+      shapeType: opt.shapeType,
+      x: 130,
+      y: 130,
+      width: opt.width,
+      height: opt.height,
       rotation: 0,
+      fillColor: selectedFillColor,
+      strokeColor: selectedStrokeWidth > 0 ? selectedStrokeColor : 'transparent',
+      strokeWidth: selectedStrokeWidth,
+      opacity: selectedOpacity,
     });
-    setShowShapes(false);
   };
 
   return (
-    <aside className="relative w-20 bg-white border-r border-neutral-200 flex flex-col items-center py-4 gap-3 z-20">
+    <aside className="relative z-50 bg-white px-3 py-2 flex items-center gap-2 shrink-0">
       <input
         ref={fileInputRef}
         type="file"
@@ -100,45 +197,126 @@ export const SideToolbar: React.FC = () => {
 
       <button
         type="button"
-        disabled={isUploading}
         onClick={() => fileInputRef.current?.click()}
-        className="w-14 py-2.5 rounded-xl flex flex-col items-center gap-1 text-neutral-700 hover:bg-neutral-100 disabled:opacity-50"
+        className="px-3 py-1.5 rounded-xl hover:bg-neutral-100 flex items-center gap-1.5 text-xs font-medium text-neutral-700"
       >
-        {isUploading ? <Loader2 className="w-5 h-5 animate-spin" /> : <ImagePlus className="w-5 h-5" />}
-        <span className="text-[11px]">{isUploading ? '업로드' : '사진'}</span>
+        <ImagePlus size={18} />
+        사진
       </button>
 
       <button
         type="button"
         onClick={handleAddText}
-        className="w-14 py-2.5 rounded-xl flex flex-col items-center gap-1 text-neutral-700 hover:bg-neutral-100"
+        className="px-3 py-1.5 rounded-xl hover:bg-neutral-100 flex items-center gap-1.5 text-xs font-medium text-neutral-700"
       >
-        <Type className="w-5 h-5" />
-        <span className="text-[11px]">텍스트</span>
+        <Type size={18} />
+        텍스트
       </button>
 
       <button
         type="button"
-        onClick={() => setShowShapes((prev) => !prev)}
-        className="w-14 py-2.5 rounded-xl flex flex-col items-center gap-1 text-neutral-700 hover:bg-neutral-100"
+        onClick={() => setIsShapePickerOpen((prev) => !prev)}
+        className={`px-3 py-1.5 rounded-xl flex items-center gap-1.5 text-xs font-medium ${
+          isShapePickerOpen
+            ? 'bg-amber-50 text-amber-800 ring-1 ring-amber-300'
+            : 'hover:bg-neutral-100 text-neutral-700'
+        }`}
       >
-        <Shapes className="w-5 h-5" />
-        <span className="text-[11px]">도형</span>
+        <Shapes size={18} />
+        도형
       </button>
 
-      {showShapes && (
-        <div className="absolute left-22 top-28 w-56 p-3 bg-white border border-neutral-200 rounded-2xl shadow-xl grid grid-cols-4 gap-2">
-          {SHAPES.map((opt) => (
+      {isShapePickerOpen && (
+        <div className="fixed top-28 left-4 w-64 bg-white border border-neutral-200 rounded-2xl shadow-xl p-3.5 space-y-3 z-[60]">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-neutral-800">도형 추가</span>
             <button
-              key={opt.type}
               type="button"
-              onClick={() => handleAddShape(opt.type)}
-              title={opt.label}
-              className="aspect-square p-1.5 rounded-lg hover:bg-neutral-100 flex items-center justify-center"
+              onClick={() => setIsShapePickerOpen(false)}
+              className="text-[11px] text-neutral-500 hover:text-neutral-800"
             >
-              <ShapeSVG type={opt.type} color="#D7C0AE" />
+              닫기
             </button>
-          ))}
+          </div>
+
+          <div className="grid grid-cols-2 gap-1.5">
+            {SHAPE_OPTIONS.map((opt) => (
+              <button
+                key={opt.shapeType}
+                type="button"
+                onClick={() => handleAddShape(opt)}
+                className="flex items-center gap-2 px-2.5 py-2 rounded-xl border border-neutral-200 hover:bg-neutral-50 text-xs text-neutral-700"
+              >
+                {opt.icon}
+                <span>{opt.label}</span>
+              </button>
+            ))}
+          </div>
+
+          <div className="space-y-1.5">
+            <span className="text-[11px] text-neutral-500">채우기 색상</span>
+            <div className="flex items-center gap-1.5">
+              {SHAPE_COLORS.map((hex) => (
+                <button
+                  key={hex}
+                  type="button"
+                  onClick={() => setSelectedFillColor(hex)}
+                  style={{ backgroundColor: hex }}
+                  className={`w-6 h-6 rounded-full border ${
+                    selectedFillColor === hex
+                      ? 'ring-2 ring-amber-600 border-white'
+                      : 'border-neutral-200'
+                  }`}
+                />
+              ))}
+              <input
+                type="color"
+                value={selectedFillColor}
+                onChange={(e) => setSelectedFillColor(e.target.value)}
+                className="w-6 h-6 rounded cursor-pointer border-0"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2 items-center text-[11px] text-neutral-600">
+            <label className="flex items-center justify-between gap-1">
+              테두리
+              <input
+                type="color"
+                value={
+                  selectedStrokeColor === 'transparent' ? '#262626' : selectedStrokeColor
+                }
+                onChange={(e) => setSelectedStrokeColor(e.target.value)}
+                className="w-6 h-6 rounded cursor-pointer border-0"
+              />
+            </label>
+            <label className="flex items-center justify-between gap-1">
+              두께
+              <input
+                type="number"
+                min={0}
+                max={16}
+                value={selectedStrokeWidth}
+                onChange={(e) =>
+                  setSelectedStrokeWidth(Math.max(0, Number(e.target.value) || 0))
+                }
+                className="w-14 border border-neutral-200 rounded px-1.5 py-0.5 text-xs bg-white"
+              />
+            </label>
+          </div>
+
+          <label className="flex items-center justify-between gap-2 text-[11px] text-neutral-600">
+            <span>투명도</span>
+            <input
+              type="range"
+              min={0.1}
+              max={1}
+              step={0.05}
+              value={selectedOpacity}
+              onChange={(e) => setSelectedOpacity(Number(e.target.value))}
+              className="w-32 accent-amber-600"
+            />
+          </label>
         </div>
       )}
     </aside>

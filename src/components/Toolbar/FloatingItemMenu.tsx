@@ -1,33 +1,27 @@
 import type React from 'react';
-import { useRef, useState } from 'react';
+import { useRef } from 'react';
 import type { ChangeEvent } from 'react';
 import { RefreshCw, Crop, Scissors, Trash2, ArrowUpToLine, ArrowDownToLine } from 'lucide-react';
 import { useBoardStore } from '../../store/useBoardStore';
-import { uploadBoardAsset } from '../../services/boardService';
 import { FONT_OPTIONS } from '../../constants/fonts';
 
 export const FloatingItemMenu: React.FC = () => {
   const { items, selectedId, updateItem, removeItem, bringToFront, sendToBack, setCropModalMode } = useBoardStore();
-  const [isReplacing, setIsReplacing] = useState(false);
   const replaceInputRef = useRef<HTMLInputElement>(null);
 
   const selected = items.find((i) => i.id === selectedId);
   if (!selected) return null;
 
-  const handleReplaceImage = async (e: ChangeEvent<HTMLInputElement>) => {
+  const handleReplaceImage = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    setIsReplacing(true);
-    try {
-      const publicUrl = await uploadBoardAsset(file, 'uploads');
-      updateItem(selected.id, { src: publicUrl });
-    } catch {
-      alert('사진 교체 업로드에 실패했습니다. 버킷 설정과 파일 형식을 확인해 주세요.');
-    } finally {
-      setIsReplacing(false);
+    const reader = new FileReader();
+    reader.onload = () => {
+      updateItem(selected.id, { src: String(reader.result ?? '') });
       e.target.value = '';
-    }
+    };
+    reader.readAsDataURL(file);
   };
 
   return (
@@ -37,17 +31,23 @@ export const FloatingItemMenu: React.FC = () => {
           <input ref={replaceInputRef} type="file" accept="image/*" hidden onChange={handleReplaceImage} />
           <button
             type="button"
-            disabled={isReplacing}
             onClick={() => replaceInputRef.current?.click()}
-            className="flex items-center gap-1 text-xs font-medium hover:text-amber-800 disabled:opacity-50"
+            className="flex items-center gap-1 text-xs font-medium hover:text-amber-800"
           >
-            <RefreshCw size={15} className={isReplacing ? 'animate-spin' : ''} />
-            {isReplacing ? '업로드 중...' : '사진바꾸기'}
+            <RefreshCw size={15} /> 사진바꾸기
           </button>
-          <button type="button" onClick={() => setCropModalMode('crop')} className="flex items-center gap-1 text-xs font-medium hover:text-amber-800">
+          <button
+            type="button"
+            onClick={() => setCropModalMode('crop')}
+            className="flex items-center gap-1 text-xs font-medium hover:text-amber-800"
+          >
             <Crop size={15} /> 크롭하기
           </button>
-          <button type="button" onClick={() => setCropModalMode('sticker')} className="flex items-center gap-1 text-xs font-medium hover:text-amber-800">
+          <button
+            type="button"
+            onClick={() => setCropModalMode('sticker')}
+            className="flex items-center gap-1 text-xs font-medium hover:text-amber-800"
+          >
             <Scissors size={15} /> 스티커 만들기
           </button>
         </>
@@ -100,7 +100,11 @@ export const FloatingItemMenu: React.FC = () => {
       <button type="button" onClick={() => sendToBack(selected.id)} title="맨 뒤로" className="hover:text-amber-800">
         <ArrowDownToLine size={15} />
       </button>
-      <button type="button" onClick={() => removeItem(selected.id)} className="flex items-center gap-1 text-xs font-medium text-red-600 hover:text-red-700">
+      <button
+        type="button"
+        onClick={() => removeItem(selected.id)}
+        className="flex items-center gap-1 text-xs font-medium text-red-600 hover:text-red-700"
+      >
         <Trash2 size={15} /> 삭제
       </button>
     </div>

@@ -1,6 +1,4 @@
-export type ItemType = 'image' | 'text' | 'shape';
-
-export type ShapeType =
+export type ShapeKind =
   | 'rect-h'
   | 'rect-v'
   | 'ellipse'
@@ -10,6 +8,54 @@ export type ShapeType =
   | 'star'
   | 'clover';
 
+export type BoardItemType = 'image' | 'text' | 'shape';
+
+export type TextAlign = 'left' | 'center' | 'right';
+
+export interface CropRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface BoardItem {
+  id: string;
+  type: BoardItemType;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  rotation: number;
+  zIndex: number;
+  opacity?: number;
+  locked?: boolean;
+  visible?: boolean;
+
+  // 이미지
+  src?: string;
+  originalSrc?: string;
+  cropRect?: CropRect;
+  isSticker?: boolean;
+
+  // 텍스트
+  text?: string;
+  fontSize?: number;
+  fontFamily?: string;
+  fontWeight?: number | 'normal' | 'bold';
+  lineHeight?: number;
+  letterSpacing?: number;
+  textAlign?: TextAlign;
+  color?: string;
+
+  // 도형
+  shapeType?: ShapeKind;
+  fillColor?: string;
+  strokeColor?: string;
+  strokeWidth?: number;
+  borderRadius?: number;
+}
+
 export interface CanvasSizePreset {
   id: string;
   label: string;
@@ -17,20 +63,16 @@ export interface CanvasSizePreset {
   height: number;
 }
 
-export interface BoardItem {
+export interface BoardPayload {
   id: string;
-  type: ItemType;
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-  rotation: number;
-  zIndex: number;
-  src?: string;
-  text?: string;
-  fontFamily?: string;
-  fontSize?: number;
-  color?: string;
-  shapeType?: ShapeType;
-  fillColor?: string;
+  title?: string;
+  canvasSize: CanvasSizePreset;
+  bgColor: string;
+  items: BoardItem[];
+}
+
+export interface BoardRecord extends BoardPayload {
+  userId?: string;
+  createdAt?: string;
+  updatedAt?: string;
 }

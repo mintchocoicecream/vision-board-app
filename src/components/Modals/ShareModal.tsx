@@ -1,79 +1,117 @@
-import React from 'react';
-import { X, Copy } from 'lucide-react';
+import type React from 'react';
+import { useState } from 'react';
+import { Share2, Download, Copy, Check, Loader2, X } from 'lucide-react';
+import { useBoardStore } from '../../store/useBoardStore';
+import { saveBoardForShare } from '../../services/boardService';
 
-interface Props {
-  dataUrl: string | null;
+interface ShareModalProps {
+  isOpen: boolean;
   onClose: () => void;
+  previewDataUrl: string | null;
 }
 
-export const ShareModal: React.FC<Props> = ({ dataUrl, onClose }) => {
-  if (!dataUrl) return null;
+export const ShareModal: React.FC<ShareModalProps> = ({ isOpen, onClose, previewDataUrl }) => {
+  const { canvasSize, bgColor } = useBoardStore();
+  const [shareUrl, setShareUrl] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+  const [copied, setCopied] = useState(false);
 
-  const siteUrl = window.location.href;
-  const shareText = '나만의 비전보드를 만들었어요! ✨';
+  if (!isOpen) return null;
 
-  const handleNativeShare = async () => {
+  const handleDownload = () => {
+    if (!previewDataUrl) return;
+    const link = document.createElement('a');
+    link.href = previewDataUrl;
+    link.download = `vision-board-${Date.now()}.png`;
+    link.click();
+  };
+
+  const handlePublishAndShare = async () => {
+    if (!previewDataUrl) return;
+
+    setIsSaving(true);
     try {
-      const res = await fetch(dataUrl);
-      const blob = await res.blob();
-      const file = new File([blob], 'vision-board.png', { type: 'image/png' });
+      const result = await saveBoardForShare({
+        canvasSize,
+        bgColor,
+        previewDataUrl,
+      });
+      setShareUrl(result.shareUrl);
 
-      if (navigator.canShare && navigator.canShare({ files: [file] })) {
-        await navigator.share({
-          title: 'Vision Board Studio',
-          text: `${shareText} ${siteUrl}`,
-          files: [file],
-        });
-      } else {
-        alert('모바일 브라우저에서 이미지와 함께 인스타 스토리/카카오톡에 바로 공유할 수 있습니다. 이미지를 먼저 저장해 주세요!');
-      }
-    } catch (err) {
-      console.error(err);
+      // X(Twitter) 공유 창 오픈 예시
+      const tweetText = encodeURIComponent('내 비전보드를 완성했어요!');
+      const urlParam = encodeURIComponent(result.shareUrl);
+      window.open(`https://twitter.com/intent/tweet?text=${tweetText}&url=${urlParam}`, '_blank', 'noopener,noreferrer');
+    } catch {
+      alert('공유 이미지 저장에 실패했습니다. Supabase 설정을 확인해 주세요.');
+    } finally {
+      setIsSaving(false);
     }
   };
 
-  const handleXShare = () => {
-    const xUrl = `https://twitter.com/intent/tweet?text=${encodeURIComponent(shareText)}&url=${encodeURIComponent(siteUrl)}`;
-    window.open(xUrl, '_blank', 'noopener,noreferrer');
-  };
-
-  const handleCopyLink = () => {
-    navigator.clipboard.writeText(siteUrl);
-    alert('사이트 링크가 복사되었습니다!');
+  const handleCopy = async () => {
+    if (!shareUrl) return;
+    await navigator.clipboard.writeText(shareUrl);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1800);
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
-      <div className="bg-white rounded-2xl p-6 max-w-sm w-full shadow-2xl space-y-4">
+    <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+      <div className="bg-white rounded-2xl max-w-md w-full p-5 shadow-2xl space-y-4">
         <div className="flex items-center justify-between">
-          <h3 className="font-bold text-lg">비전보드 공유하기</h3>
-          <button onClick={onClose} className="p-1 hover:bg-neutral-100 rounded-lg">
-            <X size={20} />
+          <h2 className="text-base font-semibold">최종 이미지 SNS 공유</h2>
+          <button type="button" onClick={onClose} className="p-1 rounded-lg hover:bg-neutral-100">
+            <X size={18} />
           </button>
         </div>
 
-        <img src={dataUrl} alt="미리보기" className="w-full max-h-56 object-contain rounded-xl bg-neutral-100" />
+        {previewDataUrl ? (
+          <img
+            src={previewDataUrl}
+            alt="비전보드 최종 미리보기"
+            className="w-full max-h-72 object-contain rounded-xl border border-neutral-200 bg-neutral-50"
+          />
+        ) : (
+          <div className="h-48 rounded-xl border border-dashed border-neutral-300 flex items-center justify-center text-sm text-neutral-500">
+            미리보기를 준비 중입니다.
+          </div>
+        )}
 
-        <div className="flex flex-col gap-2">
+        <div className="flex gap-2">
           <button
-            onClick={handleNativeShare}
-            className="w-full py-2.5 rounded-xl bg-yellow-400 hover:bg-yellow-500 text-neutral-900 font-semibold text-sm"
+            type="button"
+            onClick={handleDownload}
+            disabled={!previewDataUrl}
+            className="flex-1 py-2.5 px-3 rounded-xl border border-neutral-300 text-sm font-medium flex items-center justify-center gap-1.5 hover:bg-neutral-50 disabled:opacity-50"
           >
-            카카오톡 / 인스타 스토리 공유 (모바일)
+            <Download size={16} /> 이미지 저장
           </button>
+
           <button
-            onClick={handleXShare}
-            className="w-full py-2.5 rounded-xl bg-black hover:bg-neutral-800 text-white font-semibold text-sm"
+            type="button"
+            onClick={handlePublishAndShare}
+            disabled={!previewDataUrl || isSaving}
+            className="flex-1 py-2.5 px-3 rounded-xl bg-neutral-900 text-white text-sm font-medium flex items-center justify-center gap-1.5 hover:bg-neutral-800 disabled:opacity-50"
           >
-            X (트위터)에 공유하기
-          </button>
-          <button
-            onClick={handleCopyLink}
-            className="w-full py-2.5 rounded-xl bg-neutral-100 hover:bg-neutral-200 text-neutral-800 font-medium text-sm flex items-center justify-center gap-1.5"
-          >
-            <Copy size={16} /> 사이트 링크 복사
+            {isSaving ? <Loader2 size={16} className="animate-spin" /> : <Share2 size={16} />}
+            {isSaving ? '업로드 중...' : 'SNS 공유하기'}
           </button>
         </div>
+
+        {shareUrl && (
+          <div className="flex items-center gap-2 p-2.5 rounded-xl bg-neutral-100 text-xs">
+            <input readOnly value={shareUrl} className="flex-1 bg-transparent outline-none text-neutral-700" />
+            <button
+              type="button"
+              onClick={handleCopy}
+              className="px-2.5 py-1.5 rounded-lg bg-white border border-neutral-200 flex items-center gap-1 font-medium"
+            >
+              {copied ? <Check size={14} /> : <Copy size={14} />}
+              {copied ? '복사됨' : '복사'}
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );

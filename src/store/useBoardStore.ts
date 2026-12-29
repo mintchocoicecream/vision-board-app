@@ -1,63 +1,136 @@
 import { create } from 'zustand';
-import type { BoardItem, CanvasSizePreset } from '../types/board';
-import { CANVAS_PRESETS } from '../constants/canvasSizes';
+import type { BoardItem, CanvasSizePreset, ShapeKind } from '../types/board';
+
+export type CropModalMode = 'crop' | 'sticker' | null;
+
+export interface BoardPayload {
+  id: string;
+  title?: string;
+  canvasSize: CanvasSizePreset;
+  bgColor: string;
+  items: BoardItem[];
+}
+
+export const DEFAULT_CANVAS_PRESET: CanvasSizePreset = {
+  id: 'ig-portrait',
+  label: 'Instagram 4:5 (1080x1350)',
+  width: 540,
+  height: 675,
+};
+
+export const DEFAULT_SHAPE_KIND: ShapeKind = 'rect-h';
+export const DEFAULT_SHAPE_FILL = '#D7C0AE';
+export const DEFAULT_SHAPE_STROKE = 'transparent';
+export const DEFAULT_SHAPE_STROKE_WIDTH = 0;
+
+export const normalizeShapeKind = (kind?: string): ShapeKind => {
+  switch (kind) {
+    case 'rect-h':
+    case 'rect-v':
+    case 'ellipse':
+    case 'thought':
+    case 'speech':
+    case 'heart':
+    case 'star':
+    case 'clover':
+      return kind;
+    case 'rect':
+    case 'rounded':
+      return 'rect-h';
+    case 'circle':
+      return 'ellipse';
+    default:
+      return DEFAULT_SHAPE_KIND;
+  }
+};
+
+const normalizeBoardItem = (
+  item: Omit<BoardItem, 'id' | 'zIndex'> & { id?: string; zIndex?: number },
+  fallbackZIndex: number
+): BoardItem => {
+  if (item.type === 'shape') {
+    return {
+      ...item,
+      id: item.id ?? crypto.randomUUID(),
+      zIndex: item.zIndex ?? fallbackZIndex,
+      shapeType: normalizeShapeKind(item.shapeType),
+      fillColor: item.fillColor ?? DEFAULT_SHAPE_FILL,
+      strokeColor: item.strokeColor ?? DEFAULT_SHAPE_STROKE,
+      strokeWidth: item.strokeWidth ?? DEFAULT_SHAPE_STROKE_WIDTH,
+      opacity: item.opacity ?? 1,
+    };
+  }
+
+  return {
+    ...item,
+    id: item.id ?? crypto.randomUUID(),
+    zIndex: item.zIndex ?? fallbackZIndex,
+    opacity: item.opacity ?? 1,
+  };
+};
 
 interface BoardState {
+  boardId: string | null;
   canvasSize: CanvasSizePreset;
   bgColor: string;
   items: BoardItem[];
   selectedId: string | null;
-  cropModalMode: 'crop' | 'sticker' | null;
-  boardId: string | null;
+  cropModalMode: CropModalMode;
 
-  setCanvasSize: (preset: CanvasSizePreset) => void;
+  setBoardId: (id: string | null) => void;
+  setCanvasSize: (size: CanvasSizePreset) => void;
   setBgColor: (color: string) => void;
-  addItem: (item: Omit<BoardItem, 'id' | 'zIndex'>) => void;
+  selectItem: (id: string | null) => void;
+  setCropModalMode: (mode: CropModalMode) => void;
+
+  addItem: (
+    item: Omit<BoardItem, 'id' | 'zIndex'> & { id?: string; zIndex?: number }
+  ) => void;
   updateItem: (id: string, patch: Partial<BoardItem>) => void;
   removeItem: (id: string) => void;
-  selectItem: (id: string | null) => void;
   bringToFront: (id: string) => void;
   sendToBack: (id: string) => void;
-  setCropModalMode: (mode: 'crop' | 'sticker' | null) => void;
-  setBoardId: (id: string | null) => void;
-  loadBoard: (data: {
-  id: string;
-  canvasSize: CanvasSizePreset;
-  bgColor: string;
-  items: BoardItem[];
-}) => void;
+  loadBoard: (payload: BoardPayload) => void;
+  resetBoard: () => void;
 }
 
 export const useBoardStore = create<BoardState>((set) => ({
-  canvasSize: CANVAS_PRESETS[0], // 기본: 아이폰 세로
-  bgColor: '#F5EFE6',            // 기본: 따뜻한 베이지 톤
+  boardId: null,
+  canvasSize: DEFAULT_CANVAS_PRESET,
+  bgColor: '#F5EFE6',
   items: [],
   selectedId: null,
   cropModalMode: null,
-  boardId: null,
 
-  setCanvasSize: (preset) => set({ canvasSize: preset }),
-  setBgColor: (color) => set({ bgColor: color }),
+  setBoardId: (boardId) => set({ boardId }),
+  setCanvasSize: (canvasSize) => set({ canvasSize }),
+  setBgColor: (bgColor) => set({ bgColor }),
+  selectItem: (selectedId) => set({ selectedId }),
+  setCropModalMode: (cropModalMode) => set({ cropModalMode }),
 
   addItem: (item) =>
     set((state) => {
       const maxZ = state.items.reduce((max, i) => Math.max(max, i.zIndex), 0);
-      const newItem: BoardItem = {
-        ...item,
-        id: crypto.randomUUID(),
-        zIndex: maxZ + 1,
-      };
+      const nextItem = normalizeBoardItem(item, maxZ + 1);
       return {
-        items: [...state.items, newItem],
-        selectedId: newItem.id,
+        items: [...state.items, nextItem],
+        selectedId: nextItem.id,
       };
     }),
 
   updateItem: (id, patch) =>
     set((state) => ({
-      items: state.items.map((item) =>
-        item.id === id ? { ...item, ...patch } : item
-      ),
+      items: state.items.map((item) => {
+        if (item.id !== id) return item;
+        const merged: BoardItem = { ...item, ...patch };
+        if (merged.type === 'shape') {
+          merged.shapeType = normalizeShapeKind(merged.shapeType);
+          merged.fillColor = merged.fillColor ?? DEFAULT_SHAPE_FILL;
+          merged.strokeColor = merged.strokeColor ?? DEFAULT_SHAPE_STROKE;
+          merged.strokeWidth = merged.strokeWidth ?? DEFAULT_SHAPE_STROKE_WIDTH;
+        }
+        return merged;
+      }),
     })),
 
   removeItem: (id) =>
@@ -65,8 +138,6 @@ export const useBoardStore = create<BoardState>((set) => ({
       items: state.items.filter((item) => item.id !== id),
       selectedId: state.selectedId === id ? null : state.selectedId,
     })),
-
-  selectItem: (id) => set({ selectedId: id }),
 
   bringToFront: (id) =>
     set((state) => {
@@ -80,7 +151,7 @@ export const useBoardStore = create<BoardState>((set) => ({
 
   sendToBack: (id) =>
     set((state) => {
-      const minZ = state.items.reduce((min, i) => Math.min(min, i.zIndex), 0);
+      const minZ = state.items.reduce((min, i) => Math.min(min, i.zIndex), 1);
       return {
         items: state.items.map((item) =>
           item.id === id ? { ...item, zIndex: minZ - 1 } : item
@@ -88,14 +159,24 @@ export const useBoardStore = create<BoardState>((set) => ({
       };
     }),
 
-  setCropModalMode: (mode) => set({ cropModalMode: mode }),
-  setBoardId: (id) => set({ boardId: id }),
-  loadBoard: (data) => {
+  loadBoard: (payload) =>
+    set((state) => ({
+      boardId: payload.id || null,
+      canvasSize: payload.canvasSize ?? state.canvasSize,
+      bgColor: payload.bgColor ?? state.bgColor,
+      items: (payload.items ?? []).map((item, idx) =>
+        normalizeBoardItem(item, item.zIndex ?? idx + 1)
+      ),
+      selectedId: null,
+    })),
+
+  resetBoard: () =>
     set({
-      boardId: data.id,
-      canvasSize: data.canvasSize,
-      bgColor: data.bgColor,
-      items: data.items,
-    });
-  },
+      boardId: null,
+      canvasSize: DEFAULT_CANVAS_PRESET,
+      bgColor: '#F5EFE6',
+      items: [],
+      selectedId: null,
+      cropModalMode: null,
+    }),
 }));
