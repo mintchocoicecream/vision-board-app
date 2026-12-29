@@ -4,7 +4,6 @@ import {
   ImagePlus,
   Type,
   Shapes,
-  Scissors,
   RectangleHorizontal,
   RectangleVertical,
   Circle,
@@ -120,7 +119,7 @@ function loadImageDimensions(src: string): Promise<{ width: number; height: numb
 
 export const SideToolbar: React.FC = () => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const { addItem, setCropModalMode } = useBoardStore();
+  const { addItem } = useBoardStore();
 
   const [isShapePickerOpen, setIsShapePickerOpen] = useState(false);
   const [selectedFillColor, setSelectedFillColor] = useState(SHAPE_COLORS[0]);
