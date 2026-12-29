@@ -1,7 +1,14 @@
 import type React from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { toPng } from 'html-to-image';
-import { Share2, RotateCcw, RotateCw, Grid2x2 } from 'lucide-react';
+import {
+  Share2,
+  RotateCcw,
+  RotateCw,
+  Grid2x2,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react';
 import { useBoardStore, DEFAULT_CANVAS_PRESET } from './store/useBoardStore';
 import { CANVAS_PRESETS } from './constants/canvasSizes';
 import { SideToolbar } from './components/Toolbar/SideToolbar';
@@ -16,6 +23,9 @@ const DEFAULT_FONT_SIZE = 16;
 const MIN_ITEM_SIZE = 48;
 const MIN_TEXT_ITEM_SIZE = 32;
 const MIN_FONT_SIZE = 8;
+const ZOOM_STEP = 0.05; // 5%
+const MIN_SCALE = 0.25;
+const MAX_SCALE = 3;
 
 type ResizeHandle = 'nw' | 'ne' | 'sw' | 'se' | 'n' | 's' | 'e' | 'w';
 
@@ -117,6 +127,7 @@ const isEditableTarget = (target: EventTarget | null) => {
 };
 
 export const App: React.FC = () => {
+  const mainRef = useRef<HTMLElement | null>(null);
   const canvasRef = useRef<HTMLDivElement | null>(null);
   const transformRef = useRef<TransformState | null>(null);
   const activePointersRef = useRef<Map<number, PointerPoint>>(new Map());
@@ -127,6 +138,9 @@ export const App: React.FC = () => {
   const [isShareOpen, setIsShareOpen] = useState(false);
   const [previewDataUrl, setPreviewDataUrl] = useState<string | null>(null);
   const [isCapturing, setIsCapturing] = useState(false);
+
+  const [viewportSize, setViewportSize] = useState({ width: 0, height: 0 });
+  const [zoomOffset, setZoomOffset] = useState(0);
 
   const {
     items,
@@ -144,6 +158,82 @@ export const App: React.FC = () => {
     loadBoard,
     setBoardId,
   } = useBoardStore();
+
+  useEffect(() => {
+    const el = mainRef.current;
+    if (!el) return;
+
+    const updateSize = () => {
+      setViewportSize({
+        width: el.clientWidth,
+        height: el.clientHeight,
+      });
+    };
+
+    updateSize();
+    const observer = new ResizeObserver(updateSize);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    setZoomOffset(0);
+  }, [canvasSize.id, canvasSize.width, canvasSize.height]);
+
+  const padding = 48;
+  const availW = Math.max(200, viewportSize.width - padding);
+  const availH = Math.max(200, viewportSize.height - padding);
+  const fitScale =
+    viewportSize.width > 0 && viewportSize.height > 0
+      ? Math.min(availW / canvasSize.width, availH / canvasSize.height, 1)
+      : 1;
+
+  const effectiveScale = Math.min(
+    MAX_SCALE,
+    Math.max(MIN_SCALE, Number((fitScale + zoomOffset).toFixed(4)))
+  );
+  const zoomPercent = Math.round(effectiveScale * 100);
+  const scaledWidth = Math.round(canvasSize.width * effectiveScale);
+  const scaledHeight = Math.round(canvasSize.height * effectiveScale);
+  const needsScroll =
+    scaledWidth > viewportSize.width - 16 || scaledHeight > viewportSize.height - 16;
+
+  const handleZoomOut = () => {
+    setZoomOffset((prev) => {
+      const next = Math.max(MIN_SCALE - fitScale, prev - ZOOM_STEP);
+      return Number(next.toFixed(4));
+    });
+  };
+
+  const handleZoomIn = () => {
+    setZoomOffset((prev) => {
+      const next = Math.min(MAX_SCALE - fitScale, prev + ZOOM_STEP);
+      return Number(next.toFixed(4));
+    });
+  };
+
+  const handleResetZoom = () => {
+    setZoomOffset(0);
+  };
+
+  useEffect(() => {
+    const el = mainRef.current;
+    if (!el) return;
+
+    const onWheel = (e: WheelEvent) => {
+      if (!(e.ctrlKey || e.metaKey)) return;
+      e.preventDefault();
+
+      if (e.deltaY < 0) {
+        handleZoomIn();
+      } else if (e.deltaY > 0) {
+        handleZoomOut();
+      }
+    };
+
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [fitScale]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -196,6 +286,7 @@ export const App: React.FC = () => {
     activePointersRef.current.clear();
     transformRef.current = null;
     pasteCountRef.current = 0;
+    setZoomOffset(0);
     loadBoard({
       id: '',
       canvasSize: CANVAS_PRESETS[0] ?? DEFAULT_CANVAS_PRESET,
@@ -331,8 +422,8 @@ export const App: React.FC = () => {
       return;
     }
 
-    const dx = e.clientX - tr.startX;
-    const dy = e.clientY - tr.startY;
+    const dx = (e.clientX - tr.startX) / effectiveScale;
+    const dy = (e.clientY - tr.startY) / effectiveScale;
 
     if (tr.mode === 'move') {
       updateItem(tr.id, {
@@ -416,11 +507,26 @@ export const App: React.FC = () => {
     setEditingTextId(null);
     selectItem(null);
     setIsCapturing(true);
+
+    const prevTransform = target.style.transform;
+    const prevTransformOrigin = target.style.transformOrigin;
+
     try {
-      await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
+      target.style.transform = 'scale(1)';
+      target.style.transformOrigin = 'top left';
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => resolve())
+      );
+
       const dataUrl = await toPng(target, {
         cacheBust: true,
         pixelRatio: 2,
+        width: canvasSize.width,
+        height: canvasSize.height,
+        style: {
+          transform: 'scale(1)',
+          transformOrigin: 'top left',
+        },
         filter: (node) => !isGuideOverlayNode(node),
       });
       setPreviewDataUrl(dataUrl);
@@ -428,6 +534,8 @@ export const App: React.FC = () => {
     } catch {
       alert('캔버스 이미지를 캡처하지 못했습니다. 다시 시도해 주세요.');
     } finally {
+      target.style.transform = prevTransform;
+      target.style.transformOrigin = prevTransformOrigin;
       setIsCapturing(false);
     }
   };
@@ -467,6 +575,33 @@ export const App: React.FC = () => {
                 className="w-6 h-6 rounded border-0 cursor-pointer"
               />
             </label>
+
+            <div className="flex items-center gap-1 border border-neutral-200 rounded-lg px-1.5 py-1 bg-neutral-50">
+              <button
+                type="button"
+                aria-label="축소 (5%)"
+                onClick={handleZoomOut}
+                className="p-1 rounded hover:bg-white text-neutral-700"
+              >
+                <ZoomOut size={14} />
+              </button>
+              <button
+                type="button"
+                title="화면 맞춤으로 초기화"
+                onClick={handleResetZoom}
+                className="px-1.5 text-xs font-medium tabular-nums text-neutral-700 hover:text-neutral-900"
+              >
+                {zoomPercent}%
+              </button>
+              <button
+                type="button"
+                aria-label="확대 (5%)"
+                onClick={handleZoomIn}
+                className="p-1 rounded hover:bg-white text-neutral-700"
+              >
+                <ZoomIn size={14} />
+              </button>
+            </div>
           </div>
 
           <div className="flex items-center gap-2">
@@ -509,161 +644,174 @@ export const App: React.FC = () => {
 
       <div className="flex-1 flex min-h-0 relative z-0 isolate">
         <main
+          ref={mainRef}
           onClick={() => {
             setEditingTextId(null);
             selectItem(null);
           }}
-          className="relative z-0 flex-1 min-w-0 overflow-auto p-8 flex"
+          className={`relative z-0 flex-1 min-w-0 p-6 flex items-center justify-center ${
+            needsScroll ? 'overflow-auto' : 'overflow-hidden'
+          }`}
         >
           <div
-            ref={canvasRef}
-            onClick={(e) => {
-              e.stopPropagation();
-              setEditingTextId(null);
-            }}
             style={{
-              width: canvasSize.width,
-              height: canvasSize.height,
-              backgroundColor: bgColor,
+              width: scaledWidth,
+              height: scaledHeight,
             }}
-            className="relative z-0 m-auto shrink-0 shadow-2xl rounded-sm overflow-hidden"
+            className="relative shrink-0"
           >
-            {items.map((item) => {
-              const isSelected = item.id === selectedId;
-              const isEditingText =
-                item.type === 'text' && editingTextId === item.id;
+            <div
+              ref={canvasRef}
+              onClick={(e) => {
+                e.stopPropagation();
+                setEditingTextId(null);
+              }}
+              style={{
+                width: canvasSize.width,
+                height: canvasSize.height,
+                backgroundColor: bgColor,
+                transform: `scale(${effectiveScale})`,
+                transformOrigin: 'top left',
+              }}
+              className="relative z-0 shadow-2xl rounded-sm overflow-hidden"
+            >
+              {items.map((item) => {
+                const isSelected = item.id === selectedId;
+                const isEditingText =
+                  item.type === 'text' && editingTextId === item.id;
 
-              return (
-                <div
-                  key={item.id}
-                  onPointerDown={(e) => handleItemPointerDown(e, item)}
-                  onPointerMove={handleItemPointerMove}
-                  onPointerUp={handleItemPointerUp}
-                  onPointerCancel={handleItemPointerUp}
-                  onDoubleClick={(e) => {
-                    if (item.type !== 'text') return;
-                    e.stopPropagation();
-                    selectItem(item.id);
-                    bringToFront(item.id);
-                    setEditingTextId(item.id);
-                  }}
-                  style={{
-                    transform: `translate(${item.x}px, ${item.y}px) rotate(${item.rotation}deg)`,
-                    transformOrigin: 'center center',
-                    width: item.width,
-                    height: item.height,
-                    zIndex: item.zIndex,
-                  }}
-                  className={`absolute top-0 left-0 select-none touch-none ${
-                    isEditingText
-                      ? 'cursor-text'
-                      : 'cursor-grab active:cursor-grabbing'
-                  } ${isSelected ? 'ring-2 ring-amber-600' : ''}`}
-                >
-                  {item.type === 'image' && (
-                    <img
-                      src={item.src}
-                      alt=""
-                      draggable={false}
-                      style={{ opacity: item.opacity ?? 1 }}
-                      className="w-full h-full object-contain pointer-events-none"
-                    />
-                  )}
-
-                  {item.type === 'text' &&
-                    (isEditingText ? (
-                      <textarea
-                        autoFocus
-                        value={item.text ?? ''}
-                        onPointerDown={(e) => e.stopPropagation()}
-                        onChange={(e) =>
-                          updateItem(item.id, { text: e.target.value })
-                        }
-                        onBlur={() => setEditingTextId(null)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Escape') {
-                            e.currentTarget.blur();
-                          }
-                        }}
-                        style={{
-                          fontFamily: item.fontFamily,
-                          fontSize: item.fontSize ?? DEFAULT_FONT_SIZE,
-                          lineHeight: getTextLineHeight(item.fontSize),
-                          color: item.color,
-                          opacity: item.opacity ?? 1,
-                        }}
-                        className="w-full h-full resize-none overflow-hidden bg-white/85 text-center outline-none rounded px-1.5 py-1"
+                return (
+                  <div
+                    key={item.id}
+                    onPointerDown={(e) => handleItemPointerDown(e, item)}
+                    onPointerMove={handleItemPointerMove}
+                    onPointerUp={handleItemPointerUp}
+                    onPointerCancel={handleItemPointerUp}
+                    onDoubleClick={(e) => {
+                      if (item.type !== 'text') return;
+                      e.stopPropagation();
+                      selectItem(item.id);
+                      bringToFront(item.id);
+                      setEditingTextId(item.id);
+                    }}
+                    style={{
+                      transform: `translate(${item.x}px, ${item.y}px) rotate(${item.rotation}deg)`,
+                      transformOrigin: 'center center',
+                      width: item.width,
+                      height: item.height,
+                      zIndex: item.zIndex,
+                    }}
+                    className={`absolute top-0 left-0 select-none touch-none ${
+                      isEditingText
+                        ? 'cursor-text'
+                        : 'cursor-grab active:cursor-grabbing'
+                    } ${isSelected ? 'ring-2 ring-amber-600' : ''}`}
+                  >
+                    {item.type === 'image' && (
+                      <img
+                        src={item.src}
+                        alt=""
+                        draggable={false}
+                        style={{ opacity: item.opacity ?? 1 }}
+                        className="w-full h-full object-contain pointer-events-none"
                       />
-                    ) : (
-                      <div
-                        style={{
-                          fontFamily: item.fontFamily,
-                          fontSize: item.fontSize ?? DEFAULT_FONT_SIZE,
-                          lineHeight: getTextLineHeight(item.fontSize),
-                          color: item.color,
-                          opacity: item.opacity ?? 1,
-                        }}
-                        className="w-full h-full flex items-center justify-center text-center whitespace-pre-wrap break-words overflow-hidden px-1.5"
-                      >
-                        {item.text}
-                      </div>
-                    ))}
+                    )}
 
-                  {item.type === 'shape' && <ShapeRenderer item={item} />}
-
-                  {isSelected && !isEditingText && (
-                    <>
-                      <button
-                        type="button"
-                        aria-label="회전"
-                        onPointerDown={(e) => handleRotatePointerDown(e, item)}
-                        className="absolute -top-9 left-1/2 -translate-x-1/2 w-7 h-7 rounded-full bg-white border-2 border-amber-600 text-amber-800 shadow flex items-center justify-center cursor-grab active:cursor-grabbing touch-none"
-                      >
-                        <RotateCw size={13} />
-                      </button>
-
-                      {RESIZE_HANDLES.map((itemHandle) => (
-                        <button
-                          key={itemHandle.handle}
-                          type="button"
-                          aria-label={itemHandle.label}
-                          onPointerDown={(e) =>
-                            handleResizePointerDown(e, item, itemHandle.handle)
+                    {item.type === 'text' &&
+                      (isEditingText ? (
+                        <textarea
+                          autoFocus
+                          value={item.text ?? ''}
+                          onPointerDown={(e) => e.stopPropagation()}
+                          onChange={(e) =>
+                            updateItem(item.id, { text: e.target.value })
                           }
-                          className={`absolute bg-white border-2 border-amber-600 shadow touch-none ${itemHandle.className}`}
+                          onBlur={() => setEditingTextId(null)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Escape') {
+                              e.currentTarget.blur();
+                            }
+                          }}
+                          style={{
+                            fontFamily: item.fontFamily,
+                            fontSize: item.fontSize ?? DEFAULT_FONT_SIZE,
+                            lineHeight: getTextLineHeight(item.fontSize),
+                            color: item.color,
+                            opacity: item.opacity ?? 1,
+                          }}
+                          className="w-full h-full resize-none overflow-hidden bg-white/85 text-center outline-none rounded px-1.5 py-1"
                         />
+                      ) : (
+                        <div
+                          style={{
+                            fontFamily: item.fontFamily,
+                            fontSize: item.fontSize ?? DEFAULT_FONT_SIZE,
+                            lineHeight: getTextLineHeight(item.fontSize),
+                            color: item.color,
+                            opacity: item.opacity ?? 1,
+                          }}
+                          className="w-full h-full flex items-center justify-center text-center whitespace-pre-wrap break-words overflow-hidden px-1.5"
+                        >
+                          {item.text}
+                        </div>
                       ))}
-                    </>
-                  )}
+
+                    {item.type === 'shape' && <ShapeRenderer item={item} />}
+
+                    {isSelected && !isEditingText && (
+                      <>
+                        <button
+                          type="button"
+                          aria-label="회전"
+                          onPointerDown={(e) => handleRotatePointerDown(e, item)}
+                          className="absolute -top-9 left-1/2 -translate-x-1/2 w-7 h-7 rounded-full bg-white border-2 border-amber-600 text-amber-800 shadow flex items-center justify-center cursor-grab active:cursor-grabbing touch-none"
+                        >
+                          <RotateCw size={13} />
+                        </button>
+
+                        {RESIZE_HANDLES.map((itemHandle) => (
+                          <button
+                            key={itemHandle.handle}
+                            type="button"
+                            aria-label={itemHandle.label}
+                            onPointerDown={(e) =>
+                              handleResizePointerDown(e, item, itemHandle.handle)
+                            }
+                            className={`absolute bg-white border-2 border-amber-600 shadow touch-none ${itemHandle.className}`}
+                          />
+                        ))}
+                      </>
+                    )}
+                  </div>
+                );
+              })}
+
+              {showGuide && (
+                <div
+                  data-guide-overlay="true"
+                  aria-hidden="true"
+                  style={{
+                    gridTemplateColumns: `repeat(${guideCols}, minmax(0, 1fr))`,
+                    gridTemplateRows: `repeat(${guideRows}, minmax(0, 1fr))`,
+                  }}
+                  className="pointer-events-none absolute inset-0 z-40 grid"
+                >
+                  {Array.from({ length: 6 }).map((_, idx) => {
+                    const isLastCol = (idx + 1) % guideCols === 0;
+                    const isLastRow = Math.floor(idx / guideCols) === guideRows - 1;
+
+                    return (
+                      <div
+                        key={idx}
+                        className={`${
+                          !isLastCol ? 'border-r border-neutral-600/70' : ''
+                        } ${!isLastRow ? 'border-b border-neutral-600/70' : ''}`}
+                      />
+                    );
+                  })}
                 </div>
-              );
-            })}
-
-            {showGuide && (
-              <div
-                data-guide-overlay="true"
-                aria-hidden="true"
-                style={{
-                  gridTemplateColumns: `repeat(${guideCols}, minmax(0, 1fr))`,
-                  gridTemplateRows: `repeat(${guideRows}, minmax(0, 1fr))`,
-                }}
-                className="pointer-events-none absolute inset-0 z-40 grid"
-              >
-                {Array.from({ length: 6 }).map((_, idx) => {
-                  const isLastCol = (idx + 1) % guideCols === 0;
-                  const isLastRow = Math.floor(idx / guideCols) === guideRows - 1;
-
-                  return (
-                    <div
-                      key={idx}
-                      className={`${
-                        !isLastCol ? 'border-r border-neutral-600/70' : ''
-                      } ${!isLastRow ? 'border-b border-neutral-600/70' : ''}`}
-                    />
-                  );
-                })}
-              </div>
-            )}
+              )}
+            </div>
           </div>
         </main>
       </div>
