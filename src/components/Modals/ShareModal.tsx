@@ -10,9 +10,51 @@ interface ShareModalProps {
   previewDataUrl: string | null;
 }
 
-export const ShareModal: React.FC<ShareModalProps> = ({ isOpen, onClose, previewDataUrl }) => {
+function normalizeShareUrl(rawUrl?: string | null): string {
+  const fallback =
+    typeof window !== 'undefined' ? `${window.location.origin}/` : '/';
+  if (!rawUrl) return fallback;
+
+  try {
+    const parsed = new URL(rawUrl, fallback);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.toString();
+    }
+    return fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function dataUrlToFile(dataUrl: string, filename: string): File | null {
+  const parts = dataUrl.split(',');
+  if (parts.length !== 2) return null;
+
+  const mimeMatch = parts[0].match(/data:(.*?);base64/);
+  const mime = mimeMatch?.[1] ?? 'image/png';
+  const binary = atob(parts[1]);
+  const bytes = new Uint8Array(binary.length);
+
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+
+  return new File([bytes], filename, { type: mime });
+}
+
+function isInAppBrowser(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  return /KAKAOTALK|Instagram/i.test(navigator.userAgent);
+}
+
+export const ShareModal: React.FC<ShareModalProps> = ({
+  isOpen,
+  onClose,
+  previewDataUrl,
+}) => {
   const { canvasSize, bgColor } = useBoardStore();
   const [shareUrl, setShareUrl] = useState<string | null>(null);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [copied, setCopied] = useState(false);
 
@@ -24,24 +66,54 @@ export const ShareModal: React.FC<ShareModalProps> = ({ isOpen, onClose, preview
     link.href = previewDataUrl;
     link.download = `vision-board-${Date.now()}.png`;
     link.click();
+    setStatusMessage('이미지를 저장했어요. 인스타그램·카카오톡에서 직접 첨부해 주세요.');
   };
 
   const handlePublishAndShare = async () => {
     if (!previewDataUrl) return;
 
     setIsSaving(true);
+    setStatusMessage(null);
     try {
       const result = await saveBoardForShare({
         canvasSize,
         bgColor,
         previewDataUrl,
       });
-      setShareUrl(result.shareUrl);
 
-      // X(Twitter) 공유 창 오픈 예시
+      const safeUrl = normalizeShareUrl(result?.shareUrl);
+      setShareUrl(safeUrl);
+
+      const file = dataUrlToFile(previewDataUrl, 'vision-board.png');
+      if (file && navigator.share && navigator.canShare?.({ files: [file] })) {
+        try {
+          await navigator.share({
+            title: '내 비전보드',
+            text: '내 비전보드를 완성했어요!',
+            files: [file],
+          });
+          setStatusMessage('공유 시트를 열었어요.');
+          return;
+        } catch (err) {
+          if (err instanceof DOMException && err.name === 'AbortError') {
+            setStatusMessage('공유를 취소했어요.');
+            return;
+          }
+        }
+      }
+
+      if (isInAppBrowser()) {
+        handleDownload();
+        return;
+      }
+
       const tweetText = encodeURIComponent('내 비전보드를 완성했어요!');
-      const urlParam = encodeURIComponent(result.shareUrl);
-      window.open(`https://twitter.com/intent/tweet?text=${tweetText}&url=${urlParam}`, '_blank', 'noopener,noreferrer');
+      const urlParam = encodeURIComponent(safeUrl);
+      window.open(
+        `https://twitter.com/intent/tweet?text=${tweetText}&url=${urlParam}`,
+        '_blank',
+        'noopener,noreferrer'
+      );
     } catch {
       alert('공유 이미지 저장에 실패했습니다. Supabase 설정을 확인해 주세요.');
     } finally {
@@ -61,7 +133,11 @@ export const ShareModal: React.FC<ShareModalProps> = ({ isOpen, onClose, preview
       <div className="bg-white rounded-2xl max-w-md w-full p-5 shadow-2xl space-y-4">
         <div className="flex items-center justify-between">
           <h2 className="text-base font-semibold">최종 이미지 SNS 공유</h2>
-          <button type="button" onClick={onClose} className="p-1 rounded-lg hover:bg-neutral-100">
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1 rounded-lg hover:bg-neutral-100"
+          >
             <X size={18} />
           </button>
         </div>
@@ -76,6 +152,12 @@ export const ShareModal: React.FC<ShareModalProps> = ({ isOpen, onClose, preview
           <div className="h-48 rounded-xl border border-dashed border-neutral-300 flex items-center justify-center text-sm text-neutral-500">
             미리보기를 준비 중입니다.
           </div>
+        )}
+
+        {statusMessage && (
+          <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
+            {statusMessage}
+          </p>
         )}
 
         <div className="flex gap-2">
@@ -94,14 +176,22 @@ export const ShareModal: React.FC<ShareModalProps> = ({ isOpen, onClose, preview
             disabled={!previewDataUrl || isSaving}
             className="flex-1 py-2.5 px-3 rounded-xl bg-neutral-900 text-white text-sm font-medium flex items-center justify-center gap-1.5 hover:bg-neutral-800 disabled:opacity-50"
           >
-            {isSaving ? <Loader2 size={16} className="animate-spin" /> : <Share2 size={16} />}
+            {isSaving ? (
+              <Loader2 size={16} className="animate-spin" />
+            ) : (
+              <Share2 size={16} />
+            )}
             {isSaving ? '업로드 중...' : 'SNS 공유하기'}
           </button>
         </div>
 
         {shareUrl && (
           <div className="flex items-center gap-2 p-2.5 rounded-xl bg-neutral-100 text-xs">
-            <input readOnly value={shareUrl} className="flex-1 bg-transparent outline-none text-neutral-700" />
+            <input
+              readOnly
+              value={shareUrl}
+              className="flex-1 bg-transparent outline-none text-neutral-700"
+            />
             <button
               type="button"
               onClick={handleCopy}
