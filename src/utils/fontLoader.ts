@@ -1,4 +1,7 @@
-import { FONT_OPTION_BY_VALUE, type FontOption } from '../constants/fonts';
+import {
+  FONT_OPTION_BY_VALUE,
+  type FontOption,
+} from '../constants/fonts';
 
 const loadedQueries = new Set<string>();
 
