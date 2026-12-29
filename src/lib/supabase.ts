@@ -1,10 +1,15 @@
-// npm install @supabase/supabase-js 설치 후 환경변수(.env) 연결하여 사용
-/*
 import { createClient } from '@supabase/supabase-js';
 
-const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || '';
-const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY || '';
+const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
+const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
 
-export const supabase = createClient(supabaseUrl, supabaseAnonKey);
-*/
-export const isSupabaseConfigured = false;
+if (!supabaseUrl || !supabaseAnonKey) {
+  console.warn('Supabase 환경변수(VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY)가 설정되지 않았습니다.');
+}
+
+export const supabase = createClient(
+  supabaseUrl ?? '',
+  supabaseAnonKey ?? ''
+);
+
+export const isSupabaseConfigured = Boolean(supabaseUrl && supabaseAnonKey);

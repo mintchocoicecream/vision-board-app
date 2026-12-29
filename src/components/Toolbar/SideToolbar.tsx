@@ -1,7 +1,10 @@
-import React, { useRef } from 'react';
-import { ImagePlus, Type, Shapes } from 'lucide-react';
+import { useRef, useState } from 'react';
+import type { ChangeEvent } from 'react';
+import { ImagePlus, Type, Shapes, Loader2 } from 'lucide-react';
 import { useBoardStore } from '../../store/useBoardStore';
+import { uploadBoardAsset } from '../../services/boardService';
 import type { ShapeType } from '../../types/board';
+import { ShapeSVG } from '../common/ShapeSVG';
 
 const SHAPES: { type: ShapeType; label: string; w: number; h: number }[] = [
   { type: 'rect-h', label: '직사각형', w: 180, h: 110 },
@@ -17,88 +20,127 @@ const SHAPES: { type: ShapeType; label: string; w: number; h: number }[] = [
 export const SideToolbar: React.FC = () => {
   const { addItem } = useBoardStore();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [isUploading, setIsUploading] = useState(false);
+  const [showShapes, setShowShapes] = useState(false);
 
-  const handleUploadMultiple = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files || []);
-    files.forEach((file, idx) => {
-      const reader = new FileReader();
-      reader.onload = () => {
-        addItem({
-          type: 'image',
-          src: reader.result as string,
-          x: 40 + idx * 20,
-          y: 40 + idx * 20,
-          width: 180,
-          height: 180,
-          rotation: 0,
-        });
-      };
-      reader.readAsDataURL(file);
+  const handleUploadMultiple = async (e: ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files ?? []);
+    if (files.length === 0) return;
+
+    setIsUploading(true);
+    try {
+      const results = await Promise.allSettled(
+        files.map((file) => uploadBoardAsset(file, 'uploads'))
+      );
+
+      let successCount = 0;
+      results.forEach((res, idx) => {
+        if (res.status === 'fulfilled') {
+          addItem({
+            type: 'image',
+            src: res.value,
+            x: 120 + idx * 28,
+            y: 120 + idx * 28,
+            width: 220,
+            height: 220,
+            rotation: 0,
+          });
+          successCount += 1;
+        }
+      });
+
+      if (successCount < files.length) {
+        alert('일부 이미지 업로드에 실패했습니다. 버킷 권한과 파일 형식을 확인해 주세요.');
+      }
+    } finally {
+      setIsUploading(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleAddText = () => {
+    addItem({
+      type: 'text',
+      text: '목표를 적어보세요',
+      fontFamily: 'Pretendard, sans-serif',
+      fontSize: 28,
+      color: '#222222',
+      x: 180,
+      y: 180,
+      width: 260,
+      height: 80,
+      rotation: 0,
     });
-    e.target.value = '';
+  };
+
+  const handleAddShape = (shapeType: ShapeType) => {
+    addItem({
+      type: 'shape',
+      shapeType,
+      fillColor: '#D7C0AE',
+      x: 200,
+      y: 200,
+      width: 160,
+      height: 160,
+      rotation: 0,
+    });
+    setShowShapes(false);
   };
 
   return (
-    <aside className="w-20 md:w-24 bg-white border-r border-neutral-200 flex flex-col items-center py-4 gap-4 overflow-y-auto z-10">
-      <input ref={fileInputRef} type="file" accept="image/*" multiple hidden onChange={handleUploadMultiple} />
+    <aside className="relative w-20 bg-white border-r border-neutral-200 flex flex-col items-center py-4 gap-3 z-20">
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/*"
+        multiple
+        onChange={handleUploadMultiple}
+        className="hidden"
+      />
 
       <button
+        type="button"
+        disabled={isUploading}
         onClick={() => fileInputRef.current?.click()}
-        className="flex flex-col items-center gap-1 p-2 rounded-xl hover:bg-neutral-100 w-16 text-xs"
+        className="w-14 py-2.5 rounded-xl flex flex-col items-center gap-1 text-neutral-700 hover:bg-neutral-100 disabled:opacity-50"
       >
-        <ImagePlus size={22} className="text-amber-800" />
-        <span>사진 추가</span>
+        {isUploading ? <Loader2 className="w-5 h-5 animate-spin" /> : <ImagePlus className="w-5 h-5" />}
+        <span className="text-[11px]">{isUploading ? '업로드' : '사진'}</span>
       </button>
 
       <button
-        onClick={() =>
-          addItem({
-            type: 'text',
-            text: '원하는 문구 입력',
-            x: 60,
-            y: 120,
-            width: 240,
-            height: 60,
-            rotation: 0,
-            fontFamily: "'Noto Sans KR', sans-serif",
-            fontSize: 28,
-            color: '#222222',
-          })
-        }
-        className="flex flex-col items-center gap-1 p-2 rounded-xl hover:bg-neutral-100 w-16 text-xs"
+        type="button"
+        onClick={handleAddText}
+        className="w-14 py-2.5 rounded-xl flex flex-col items-center gap-1 text-neutral-700 hover:bg-neutral-100"
       >
-        <Type size={22} className="text-amber-800" />
-        <span>문구 추가</span>
+        <Type className="w-5 h-5" />
+        <span className="text-[11px]">텍스트</span>
       </button>
 
-      <div className="w-10 h-px bg-neutral-200" />
-      <div className="flex flex-col items-center gap-1 text-[10px] text-neutral-500">
-        <Shapes size={16} />
-        <span>도형</span>
-      </div>
+      <button
+        type="button"
+        onClick={() => setShowShapes((prev) => !prev)}
+        className="w-14 py-2.5 rounded-xl flex flex-col items-center gap-1 text-neutral-700 hover:bg-neutral-100"
+      >
+        <Shapes className="w-5 h-5" />
+        <span className="text-[11px]">도형</span>
+      </button>
 
-      <div className="flex flex-col gap-1.5 w-full px-2">
-        {SHAPES.map((s) => (
-          <button
-            key={s.type}
-            onClick={() =>
-              addItem({
-                type: 'shape',
-                shapeType: s.type,
-                x: 80,
-                y: 180,
-                width: s.w,
-                height: s.h,
-                rotation: 0,
-                fillColor: '#D7C0AE',
-              })
-            }
-            className="text-[11px] py-1.5 px-1 rounded-lg bg-neutral-50 hover:bg-amber-50 border border-neutral-200 truncate"
-          >
-            {s.label}
-          </button>
-        ))}
-      </div>
+      {showShapes && (
+        <div className="absolute left-22 top-28 w-56 p-3 bg-white border border-neutral-200 rounded-2xl shadow-xl grid grid-cols-4 gap-2">
+          {SHAPES.map((opt) => (
+            <button
+              key={opt.type}
+              type="button"
+              onClick={() => handleAddShape(opt.type)}
+              title={opt.label}
+              className="aspect-square p-1.5 rounded-lg hover:bg-neutral-100 flex items-center justify-center"
+            >
+              <ShapeSVG type={opt.type} color="#D7C0AE" />
+            </button>
+          ))}
+        </div>
+      )}
     </aside>
   );
 };

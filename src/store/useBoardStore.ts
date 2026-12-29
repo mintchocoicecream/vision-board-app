@@ -8,6 +8,7 @@ interface BoardState {
   items: BoardItem[];
   selectedId: string | null;
   cropModalMode: 'crop' | 'sticker' | null;
+  boardId: string | null;
 
   setCanvasSize: (preset: CanvasSizePreset) => void;
   setBgColor: (color: string) => void;
@@ -18,6 +19,13 @@ interface BoardState {
   bringToFront: (id: string) => void;
   sendToBack: (id: string) => void;
   setCropModalMode: (mode: 'crop' | 'sticker' | null) => void;
+  setBoardId: (id: string | null) => void;
+  loadBoard: (data: {
+  id: string;
+  canvasSize: CanvasSizePreset;
+  bgColor: string;
+  items: BoardItem[];
+}) => void;
 }
 
 export const useBoardStore = create<BoardState>((set) => ({
@@ -26,6 +34,7 @@ export const useBoardStore = create<BoardState>((set) => ({
   items: [],
   selectedId: null,
   cropModalMode: null,
+  boardId: null,
 
   setCanvasSize: (preset) => set({ canvasSize: preset }),
   setBgColor: (color) => set({ bgColor: color }),
@@ -80,4 +89,13 @@ export const useBoardStore = create<BoardState>((set) => ({
     }),
 
   setCropModalMode: (mode) => set({ cropModalMode: mode }),
+  setBoardId: (id) => set({ boardId: id }),
+  loadBoard: (data) => {
+    set({
+      boardId: data.id,
+      canvasSize: data.canvasSize,
+      bgColor: data.bgColor,
+      items: data.items,
+    });
+  },
 }));
